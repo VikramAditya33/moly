@@ -1,4 +1,7 @@
-import { expect, it } from 'vitest'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { defaultState, normalizeState } from '../../src/main/store'
 import { defaultSessionName, forkName, manualName } from '../../src/main/session-names'
 import {
@@ -7,10 +10,13 @@ import {
   namesSession,
   modelArgs,
   modelEnv,
+  runModelCommand,
   titleModel,
   titlePrompt
 } from '../../src/main/agents/session-title'
 import { SESSION_NAME_MAX_CHARS } from '../../src/shared/sessions'
+import { fakeBin } from '../fixtures/fake-launchers'
+import { pathOf, systemPath } from '../fixtures/platform'
 import { sessionOf } from '../fixtures/session'
 
 it('numbers the default name when it is taken in the same task only', () => {
@@ -201,4 +207,19 @@ it('names a fork of a long chat within the limit, cut at a word and never throug
   expect(forkName('\u0958'.repeat(60)).normalize('NFC').length).toBeLessThanOrEqual(
     SESSION_NAME_MAX_CHARS
   )
+})
+
+it('gets an answer from a CLI that reads stdin to its end first', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'moly-session-title-'))
+  onTestFinished(async () => {
+    vi.unstubAllEnvs()
+    await rm(dir, { recursive: true, force: true })
+  })
+  vi.stubEnv('MOLY_USER_DATA', dir)
+  const script = join(dir, 'codex.mjs')
+  await writeFile(script, "process.stdin.resume().on('end', () => console.log('Fix the login'))\n")
+  const bin = await fakeBin(join(dir, 'bin'), { codex: script })
+  const env = { ...process.env, PATH: pathOf(bin, systemPath()) }
+  const { signal } = new AbortController()
+  expect(await runModelCommand('codex', [], { env, signal })).toBe('Fix the login\n')
 })

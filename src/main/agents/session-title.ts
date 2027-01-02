@@ -175,11 +175,13 @@ export const runModelCommand: ModelRunner = async (agent, args, { env, signal })
   const cli = await requireCli(agent, env.PATH ?? '')
   const cwd = paths.probeCwd()
   await mkdir(cwd, { recursive: true })
-  const { stdout } = await runFile(...cliArgv(cli, args), {
+  const run = runFile(...cliArgv(cli, args), {
     env,
     cwd,
     signal,
     timeout: TITLE_TIMEOUT_MS
   })
-  return stdout
+  // Codex reads a piped stdin to its end before it starts.
+  run.child.stdin?.end()
+  return (await run).stdout
 }
